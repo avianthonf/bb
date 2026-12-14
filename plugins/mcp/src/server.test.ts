@@ -140,6 +140,16 @@ describe("bb mcp", () => {
               createdAt: Date.UTC(2026, 9, 11),
               lastUsedAt: null,
             },
+            {
+              id: "grant_2",
+              clientId: "https://claude.ai/oauth/client.json",
+              clientName: "Claude",
+              serverId: "srv_1",
+              serverHandle: "sawyer",
+              scope: "plugin:antiphon",
+              createdAt: Date.UTC(2026, 9, 12),
+              lastUsedAt: null,
+            },
           ],
         },
       }),
@@ -147,7 +157,10 @@ describe("bb mcp", () => {
     const listed = await host.harness.runCli(["clients"]);
     expect(listed.exitCode).toBe(0);
     expect(listed.stdout).toBe(
-      "grant_1  Claude  connected 2026-10-11T00:00:00.000Z  never used",
+      [
+        "grant_1  Claude  connected 2026-10-11T00:00:00.000Z  never used",
+        "grant_2  Claude  only plugin antiphon  connected 2026-10-12T00:00:00.000Z  never used",
+      ].join("\n"),
     );
     expect(calls.at(-1)).toMatchObject({
       pluginId: "bb-account",

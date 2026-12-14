@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { MachineSummary } from "@/server/api";
-import { deviceStatus } from "./dashboard-groups";
+import type { OAuthGrantView } from "@/server/oauth";
+import { appTarget, appTitle, deviceStatus } from "./dashboard-groups";
 
 function device(
   id: string,
@@ -36,6 +37,32 @@ describe("dashboard devices", () => {
     );
     expect(deviceStatus(device("e", { lastSeenAt: at(3, 10) }), now)).toBe(
       "3 days ago",
+    );
+  });
+});
+
+describe("dashboard connected apps", () => {
+  function grant(scope: string): OAuthGrantView {
+    return {
+      id: "grant-1",
+      clientId: "https://claude.ai/oauth/client.json",
+      clientName: "Claude",
+      serverId: "srv-1",
+      serverHandle: "sawyer",
+      scope,
+      createdAt: 0,
+      lastUsedAt: null,
+    };
+  }
+
+  it("names the plugin an app can reach, and only that plugin", () => {
+    expect(appTitle(grant("bb"))).toBe("Claude · sawyer");
+    expect(appTarget(grant("bb"))).toBe("sawyer");
+    expect(appTitle(grant("plugin:antiphon"))).toBe(
+      "Claude · sawyer · antiphon plugin",
+    );
+    expect(appTarget(grant("plugin:antiphon"))).toBe(
+      "the antiphon plugin on sawyer",
     );
   });
 });

@@ -100,6 +100,15 @@ export function hasMcpScope(value: string, scope: string): boolean {
   return value.split(/\s+/u).includes(scope);
 }
 
+export function mcpPluginIdForScope(value: string): string | null {
+  for (const scope of value.split(/\s+/u)) {
+    if (!scope.startsWith(MCP_PLUGIN_SCOPE_PREFIX)) continue;
+    const pluginId = scope.slice(MCP_PLUGIN_SCOPE_PREFIX.length);
+    if (isMcpPluginId(pluginId)) return pluginId;
+  }
+  return null;
+}
+
 export interface ParsedMcpResource {
   handle: string;
   resource: string;

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   MCP_LOCAL_PATH,
   hasMcpScope,
+  mcpPluginIdForScope,
   mcpLocalPath,
   mcpResourceForOrigin,
   mcpScopeForEndpoint,
@@ -78,6 +79,17 @@ describe("hasMcpScope", () => {
     expect(hasMcpScope("plugin:antiphon", "plugin:anti")).toBe(false);
     expect(hasMcpScope("plugin:antiphon-x", "plugin:antiphon")).toBe(false);
     expect(hasMcpScope("", "bb")).toBe(false);
+  });
+});
+
+describe("mcpPluginIdForScope", () => {
+  it("names the plugin a scope grants, and nothing for bb or malformed scopes", () => {
+    expect(mcpPluginIdForScope("plugin:antiphon")).toBe("antiphon");
+    expect(mcpPluginIdForScope("bb")).toBeNull();
+    expect(mcpPluginIdForScope("plugin:")).toBeNull();
+    expect(mcpPluginIdForScope("plugin:bb--mcp")).toBeNull();
+    expect(mcpPluginIdForScope("plugin:Antiphon")).toBeNull();
+    expect(mcpPluginIdForScope("")).toBeNull();
   });
 });
 

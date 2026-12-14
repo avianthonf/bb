@@ -1,3 +1,4 @@
+import { mcpPluginIdForScope } from "@bb/connect-db";
 import type { MachineSummary } from "@/server/api";
 import type { OAuthGrantView } from "@/server/oauth";
 
@@ -55,4 +56,17 @@ export function appStatus(grant: OAuthGrantView, now: number): string {
   return grant.lastUsedAt === null
     ? "Never used"
     : usedOn(grant.lastUsedAt, now);
+}
+
+export function appTitle(grant: OAuthGrantView): string {
+  const pluginId = mcpPluginIdForScope(grant.scope);
+  const title = `${grant.clientName} · ${grant.serverHandle}`;
+  return pluginId === null ? title : `${title} · ${pluginId} plugin`;
+}
+
+export function appTarget(grant: OAuthGrantView): string {
+  const pluginId = mcpPluginIdForScope(grant.scope);
+  return pluginId === null
+    ? grant.serverHandle
+    : `the ${pluginId} plugin on ${grant.serverHandle}`;
 }
