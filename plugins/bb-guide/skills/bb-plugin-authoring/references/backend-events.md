@@ -350,6 +350,12 @@ Auth modes:
 - `"local"` (default) — a signed-in caller (anyone while Require sign-in is
   off) with no `Origin` or a BB app origin; non-GET must be `application/json`.
   `experimental_oauthScope: "<scope>"` also admits gate OAuth clients with it.
+  To let remote MCP clients reach a third-party plugin's own MCP server,
+  register its `/mcp` route with `experimental_oauthScope: "plugin:<id>"`.
+  bb connect then serves it at `https://<handle>.getbb.app/mcp/<id>`: users
+  add that address in ChatGPT or Claude and approve access to this plugin
+  only. A token for it reaches no other plugin and not bb's own `/mcp`. A
+  plugin route without the scope answers those clients 401.
 - `"token"` — requires the per-plugin token (`bb plugin token <id>`;
   `--rotate` generates a new one, invalidating the old) via the
   `x-bb-plugin-token` header or `?token=`. Right for external scripts
