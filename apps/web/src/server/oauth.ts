@@ -16,6 +16,7 @@ import {
   auditLog,
   type McpEndpoint,
   hasMcpScope,
+  mcpEndpointForScope,
   oauthCode,
   oauthGrant,
   oauthRefreshToken,
@@ -88,6 +89,7 @@ export interface OAuthGrantView {
   serverId: string;
   serverHandle: string;
   scope: string;
+  pluginId: string | null;
   createdAt: number;
   lastUsedAt: number | null;
 }
@@ -665,6 +667,7 @@ function toGrantView(row: {
 }): OAuthGrantView {
   return {
     ...row,
+    pluginId: limitedPluginId(mcpEndpointForScope(row.scope)),
     createdAt: row.createdAt.getTime(),
     lastUsedAt: row.lastUsedAt?.getTime() ?? null,
   };

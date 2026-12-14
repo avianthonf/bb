@@ -42,27 +42,26 @@ describe("dashboard devices", () => {
 });
 
 describe("dashboard connected apps", () => {
-  function grant(scope: string): OAuthGrantView {
+  function grant(pluginId: string | null): OAuthGrantView {
     return {
       id: "grant-1",
       clientId: "https://claude.ai/oauth/client.json",
       clientName: "Claude",
       serverId: "srv-1",
       serverHandle: "sawyer",
-      scope,
+      scope: pluginId === null ? "bb" : `plugin:${pluginId}`,
+      pluginId,
       createdAt: 0,
       lastUsedAt: null,
     };
   }
 
   it("names the plugin an app can reach, and only that plugin", () => {
-    expect(appTitle(grant("bb"))).toBe("Claude · sawyer");
-    expect(appTarget(grant("bb"))).toBe("sawyer");
-    expect(appTitle(grant("plugin:antiphon"))).toBe(
+    expect(appTitle(grant(null))).toBe("Claude · sawyer");
+    expect(appTarget(grant(null))).toBe("sawyer");
+    expect(appTitle(grant("antiphon"))).toBe(
       "Claude · sawyer · antiphon plugin",
     );
-    expect(appTarget(grant("plugin:antiphon"))).toBe(
-      "the antiphon plugin on sawyer",
-    );
+    expect(appTarget(grant("antiphon"))).toBe("the antiphon plugin on sawyer");
   });
 });

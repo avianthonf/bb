@@ -13,7 +13,6 @@ import { createBbMcpHttpHandler } from "./mcp-handler.js";
 const MCP_SERVER_VERSION = "0.1.0";
 const MCP_ROUTE_PATH = "/mcp";
 const MCP_OAUTH_SCOPE = "bb";
-const MCP_PLUGIN_SCOPE_PREFIX = "plugin:";
 const ACCOUNT_PLUGIN_ID = "bb-account";
 const GRANTS_PATH = "/api/mcp/grants";
 const GRANTS_REVOKE_PATH = "/api/mcp/grants/revoke";
@@ -49,6 +48,7 @@ const grantSchema = z.object({
   clientId: z.string(),
   clientName: z.string(),
   scope: z.string(),
+  pluginId: z.string().nullable().default(null),
   createdAt: z.number(),
   lastUsedAt: z.number().nullable(),
 });
@@ -69,22 +69,13 @@ function notSignedIn(): PluginCliError {
   });
 }
 
-function grantPluginId(grant: Grant): string | null {
-  const scope = grant.scope
-    .split(/\s+/u)
-    .find((value) => value.startsWith(MCP_PLUGIN_SCOPE_PREFIX));
-  return scope === undefined
-    ? null
-    : scope.slice(MCP_PLUGIN_SCOPE_PREFIX.length);
-}
-
 function formatGrant(grant: Grant): string {
   const lastUsed =
     grant.lastUsedAt === null
       ? "never used"
       : `last used ${new Date(grant.lastUsedAt).toISOString()}`;
-  const pluginId = grantPluginId(grant);
-  const reach = pluginId === null ? "" : `  only plugin ${pluginId}`;
+  const reach =
+    grant.pluginId === null ? "" : `  only plugin ${grant.pluginId}`;
   return `${grant.id}  ${grant.clientName}${reach}  connected ${new Date(grant.createdAt).toISOString()}  ${lastUsed}`;
 }
 

@@ -147,6 +147,7 @@ describe("bb mcp", () => {
               serverId: "srv_1",
               serverHandle: "sawyer",
               scope: "plugin:antiphon",
+              pluginId: "antiphon",
               createdAt: Date.UTC(2026, 9, 12),
               lastUsedAt: null,
             },

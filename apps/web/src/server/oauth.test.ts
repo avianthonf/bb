@@ -874,6 +874,21 @@ describe("plugin MCP endpoints", () => {
     },
   );
 
+  it("reports the plugin a grant is limited to", async () => {
+    await exchange();
+    now += 1000;
+    await tokens(
+      await tokenRequest(
+        codeBody(await pluginCode(), { resource: PLUGIN_RESOURCE }),
+      ),
+    );
+    const grants = await listOAuthGrantsForUser(db, "alice");
+    expect(grants.map(({ scope, pluginId }) => ({ scope, pluginId }))).toEqual([
+      { scope: PLUGIN_SCOPE, pluginId: "antiphon" },
+      { scope: "bb", pluginId: null },
+    ]);
+  });
+
   it("keeps the plugin's resource and scope across a refresh", async () => {
     const first = await tokens(
       await tokenRequest(codeBody(await pluginCode())),
