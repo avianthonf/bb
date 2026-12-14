@@ -1,13 +1,14 @@
 import { and, eq, isNull, lt, or } from "drizzle-orm";
 import {
   MCP_LOCAL_PATH,
-  MCP_SCOPE,
-  MCP_SCOPES,
   OAUTH_PROTECTED_RESOURCE_METADATA_PATH,
   type ConnectDb,
   hasMcpScope,
+  mcpPublicPath,
   mcpResourceForOrigin,
+  mcpScopeForEndpoint,
   oauthGrant,
+  parseMcpPublicPath,
   verifyMcpAccessToken,
   first,
 } from "@bb/connect-db";
@@ -16,10 +17,6 @@ import { SettledLookupCache } from "./session.js";
 export const MCP_GRANT_CACHE_TTL_MS = 30_000;
 const MCP_CLIENT_NAME_HEADER_MAX_LENGTH = 80;
 
-const MCP_PROTECTED_RESOURCE_METADATA_PATHS: ReadonlySet<string> = new Set([
-  OAUTH_PROTECTED_RESOURCE_METADATA_PATH,
-  `${OAUTH_PROTECTED_RESOURCE_METADATA_PATH}/mcp`,
-]);
 const MCP_PATH_DECODE_ROUNDS = 4;
 const MCP_LOCAL_PATH_NORMALIZED = MCP_LOCAL_PATH.toLowerCase();
 
@@ -38,8 +35,18 @@ interface CachedGrant {
 
 const grantCache = new SettledLookupCache<CachedGrant | null>();
 
-export function isMcpProtectedResourceMetadataPath(pathname: string): boolean {
-  return MCP_PROTECTED_RESOURCE_METADATA_PATHS.has(pathname);
+export function mcpProtectedResourceMetadataEndpoint(
+  pathname: string,
+): { pluginId: string | null } | null {
+  if (pathname === OAUTH_PROTECTED_RESOURCE_METADATA_PATH) {
+    return { pluginId: null };
+  }
+  if (!pathname.startsWith(`${OAUTH_PROTECTED_RESOURCE_METADATA_PATH}/`)) {
+    return null;
+  }
+  return parseMcpPublicPath(
+    pathname.slice(OAUTH_PROTECTED_RESOURCE_METADATA_PATH.length),
+  );
 }
 
 function decodePathOnce(value: string): string {
@@ -74,15 +81,16 @@ export function isMcpLocalPath(pathname: string): boolean {
 
 export function mcpProtectedResourceMetadataResponse(
   origin: string,
+  pluginId: string | null,
   authorizationServer: string,
 ): Response {
   return Response.json(
     {
-      resource: mcpResourceForOrigin(origin, null),
+      resource: mcpResourceForOrigin(origin, pluginId),
       authorization_servers: [authorizationServer],
-      scopes_supported: [...MCP_SCOPES],
+      scopes_supported: [mcpScopeForEndpoint(pluginId)],
       bearer_methods_supported: ["header"],
-      resource_name: "bb",
+      resource_name: pluginId === null ? "bb" : `${pluginId} on bb`,
     },
     { headers: { "cache-control": "public, max-age=300" } },
   );
@@ -90,12 +98,13 @@ export function mcpProtectedResourceMetadataResponse(
 
 export function mcpChallengeResponse(
   origin: string,
+  pluginId: string | null,
   error: "invalid_token" | null,
 ): Response {
   const parameters = [
     ...(error === null ? [] : [`error="${error}"`]),
-    `resource_metadata="${origin}${OAUTH_PROTECTED_RESOURCE_METADATA_PATH}/mcp"`,
-    `scope="${MCP_SCOPES.join(" ")}"`,
+    `resource_metadata="${origin}${OAUTH_PROTECTED_RESOURCE_METADATA_PATH}${mcpPublicPath(pluginId)}"`,
+    `scope="${mcpScopeForEndpoint(pluginId)}"`,
   ];
   return Response.json(
     { error: "unauthorized" },
@@ -184,6 +193,7 @@ export async function authorizeMcpToken(
   token: string,
   options: {
     origin: string;
+    pluginId: string | null;
     userId: string;
     server: { id: string; revokedAt: Date | null };
     secret: string;
@@ -195,12 +205,15 @@ export async function authorizeMcpToken(
   if (options.server.revokedAt != null) return null;
   const claims = await verifyMcpAccessToken(token, options.secret, now);
   if (claims === null) return null;
-  if (claims.resource !== mcpResourceForOrigin(options.origin, null)) {
+  if (
+    claims.resource !== mcpResourceForOrigin(options.origin, options.pluginId)
+  ) {
     return null;
   }
   if (claims.userId !== options.userId) return null;
   if (claims.serverId !== options.server.id) return null;
-  if (!hasMcpScope(claims.scope, MCP_SCOPE)) return null;
+  const scope = mcpScopeForEndpoint(options.pluginId);
+  if (!hasMcpScope(claims.scope, scope)) return null;
   const grant = await grantCache.read(claims.grantId, {
     now,
     expires: () => now + MCP_GRANT_CACHE_TTL_MS,
@@ -220,7 +233,7 @@ export async function authorizeMcpToken(
   }
   return {
     forward: {
-      scope: MCP_SCOPE,
+      scope,
       grantId: claims.grantId,
       clientName: headerSafeClientName(claims.clientName),
     },
