@@ -14,6 +14,7 @@ import {
   OAUTH_REVOKED_GRANT_RETENTION_MS,
   OAUTH_TOKEN_PATH,
   auditLog,
+  type McpEndpoint,
   hasMcpScope,
   oauthCode,
   oauthGrant,
@@ -56,6 +57,10 @@ export type OAuthEnv = Pick<
 export interface OAuthAuthorizeDeps {
   fetch?: typeof fetch;
   now?: () => number;
+}
+
+function limitedPluginId(endpoint: McpEndpoint | null): string | null {
+  return endpoint?.kind === "plugin" ? endpoint.pluginId : null;
 }
 
 export interface OAuthConsentView {
@@ -394,8 +399,7 @@ interface ValidAuthorization {
   state: string | null;
   server: ServerRow;
   resource: string;
-  pluginId: string | null;
-  scope: string;
+  endpoint: McpEndpoint;
   codeChallenge: string;
 }
 
@@ -505,7 +509,7 @@ async function validateAuthorization(
   if (
     rawScope !== null &&
     rawScope.trim() !== "" &&
-    !hasMcpScope(rawScope, parsedResource.scope)
+    !hasMcpScope(rawScope, parsedResource.endpoint.scope)
   ) {
     return fail("invalid_scope", "no supported scope was requested");
   }
@@ -517,8 +521,7 @@ async function validateAuthorization(
     state,
     server: target,
     resource: parsedResource.resource,
-    pluginId: parsedResource.pluginId,
-    scope: parsedResource.scope,
+    endpoint: parsedResource.endpoint,
     codeChallenge,
   };
 }
@@ -542,7 +545,7 @@ export async function prepareOAuthAuthorization(
       loopbackRedirect: isLoopbackHttpUrl(redirectUrl),
       serverHandle: validated.server.subdomain,
       serverName: validated.server.name,
-      pluginId: validated.pluginId,
+      pluginId: limitedPluginId(validated.endpoint),
     },
   };
 }
@@ -579,7 +582,7 @@ export async function completeOAuthAuthorization(
     clientName: validated.client.clientName,
     redirectUri: validated.redirectUri,
     resource: validated.resource,
-    scope: validated.scope,
+    scope: validated.endpoint.scope,
     codeChallenge: validated.codeChallenge,
     expiresAt: new Date(now + OAUTH_CODE_TTL_MS),
     createdAt: new Date(now),

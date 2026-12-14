@@ -6,12 +6,15 @@ import {
   type Frame,
 } from "@bb/tunnel-contract";
 import {
+  BB_MCP_ENDPOINT,
   GATE_OAUTH_CLIENT_HEADER,
   GATE_OAUTH_GRANT_HEADER,
   GATE_OAUTH_SCOPE_HEADER,
   MCP_LOCAL_PATH,
   MCP_PUBLIC_PATH,
+  type McpEndpoint,
   machine,
+  pluginMcpEndpoint,
   sha256Hex,
 } from "@bb/connect-db";
 
@@ -204,6 +207,12 @@ import {
   TUNNEL_RESTART_REASON,
   TunnelDO,
 } from "./tunnel-do.js";
+
+function pluginEndpoint(pluginId: string): McpEndpoint {
+  const endpoint = pluginMcpEndpoint(pluginId);
+  if (endpoint === null) throw new Error(`not a plugin id: ${pluginId}`);
+  return endpoint;
+}
 
 const mockParseCookie = vi.mocked(parseCookie);
 const mockInvalidateSession = vi.mocked(invalidateSessionCookie);
@@ -3881,7 +3890,7 @@ describe("gate worker MCP routing", () => {
         [GATE_OAUTH_CLIENT_HEADER]: "forged-client",
       },
     });
-    const out = mcpRequestForTunnelDo(req, null, {
+    const out = mcpRequestForTunnelDo(req, BB_MCP_ENDPOINT, {
       scope: "bb",
       grantId: "grant-1",
       clientName: "Claude",
@@ -3907,7 +3916,7 @@ describe("gate worker MCP routing", () => {
         [GATE_OAUTH_SCOPE_HEADER]: "bb",
       },
     });
-    const out = mcpRequestForTunnelDo(req, "antiphon", {
+    const out = mcpRequestForTunnelDo(req, pluginEndpoint("antiphon"), {
       scope: "plugin:antiphon",
       grantId: "grant-1",
       clientName: "Claude",

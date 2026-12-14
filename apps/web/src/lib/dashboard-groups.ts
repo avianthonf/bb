@@ -1,4 +1,4 @@
-import { mcpPluginIdForScope } from "@bb/connect-db";
+import { mcpEndpointForScope } from "@bb/connect-db";
 import type { MachineSummary } from "@/server/api";
 import type { OAuthGrantView } from "@/server/oauth";
 
@@ -58,14 +58,19 @@ export function appStatus(grant: OAuthGrantView, now: number): string {
     : usedOn(grant.lastUsedAt, now);
 }
 
+function limitedPluginId(scope: string): string | null {
+  const endpoint = mcpEndpointForScope(scope);
+  return endpoint?.kind === "plugin" ? endpoint.pluginId : null;
+}
+
 export function appTitle(grant: OAuthGrantView): string {
-  const pluginId = mcpPluginIdForScope(grant.scope);
+  const pluginId = limitedPluginId(grant.scope);
   const title = `${grant.clientName} · ${grant.serverHandle}`;
   return pluginId === null ? title : `${title} · ${pluginId} plugin`;
 }
 
 export function appTarget(grant: OAuthGrantView): string {
-  const pluginId = mcpPluginIdForScope(grant.scope);
+  const pluginId = limitedPluginId(grant.scope);
   return pluginId === null
     ? grant.serverHandle
     : `the ${pluginId} plugin on ${grant.serverHandle}`;

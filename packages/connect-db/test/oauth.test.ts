@@ -1,34 +1,67 @@
 import { describe, expect, it } from "vitest";
 import {
+  BB_MCP_ENDPOINT,
   MCP_LOCAL_PATH,
+  type McpEndpoint,
   hasMcpScope,
-  mcpPluginIdForScope,
-  mcpLocalPath,
+  mcpEndpointForScope,
   mcpResourceForOrigin,
-  mcpScopeForEndpoint,
   parseMcpPublicPath,
   parseMcpResource,
+  pluginMcpEndpoint,
 } from "../src/index.js";
 
 const options = { baseDomain: "getbb.app", allowHttp: false };
 
-describe("parseMcpPublicPath", () => {
-  it("names bb's own server at /mcp", () => {
-    expect(parseMcpPublicPath("/mcp")).toEqual({ pluginId: null });
+const antiphon: McpEndpoint = {
+  kind: "plugin",
+  pluginId: "antiphon",
+  publicPath: "/mcp/antiphon",
+  localPath: "/api/v1/plugins/antiphon/http/mcp",
+  scope: "plugin:antiphon",
+};
+
+describe("BB_MCP_ENDPOINT", () => {
+  it("keeps bb's own endpoint unchanged as the bb--mcp plugin's route", () => {
+    expect(BB_MCP_ENDPOINT).toEqual({
+      kind: "bb",
+      pluginId: "bb--mcp",
+      publicPath: "/mcp",
+      localPath: MCP_LOCAL_PATH,
+      scope: "bb",
+    });
+    expect(
+      mcpResourceForOrigin("https://sawyer.getbb.app", BB_MCP_ENDPOINT),
+    ).toBe("https://sawyer.getbb.app/mcp");
+  });
+});
+
+describe("pluginMcpEndpoint", () => {
+  it("gives each plugin its own path, local route and scope", () => {
+    expect(pluginMcpEndpoint("antiphon")).toEqual(antiphon);
+    expect(mcpResourceForOrigin("https://sawyer.getbb.app", antiphon)).toBe(
+      "https://sawyer.getbb.app/mcp/antiphon",
+    );
   });
 
-  it("names a third-party plugin at /mcp/<id>", () => {
-    expect(parseMcpPublicPath("/mcp/antiphon")).toEqual({
-      pluginId: "antiphon",
-    });
-    expect(parseMcpPublicPath("/mcp/my-plugin-2")).toEqual({
-      pluginId: "my-plugin-2",
-    });
+  it("accepts plugin ids up to 64 characters", () => {
+    expect(pluginMcpEndpoint("a".repeat(64))?.pluginId).toBe("a".repeat(64));
+    expect(pluginMcpEndpoint("a".repeat(65))).toBeNull();
   });
 
   it("refuses built-in plugin ids, so /mcp stays the only way to bb--mcp", () => {
-    expect(parseMcpPublicPath("/mcp/bb--mcp")).toBeNull();
-    expect(parseMcpPublicPath("/mcp/bb--account")).toBeNull();
+    expect(pluginMcpEndpoint("bb--mcp")).toBeNull();
+    expect(pluginMcpEndpoint("bb--account")).toBeNull();
+  });
+});
+
+describe("parseMcpPublicPath", () => {
+  it("names bb's own server at /mcp", () => {
+    expect(parseMcpPublicPath("/mcp")).toBe(BB_MCP_ENDPOINT);
+  });
+
+  it("names a third-party plugin at /mcp/<id>", () => {
+    expect(parseMcpPublicPath("/mcp/antiphon")).toEqual(antiphon);
   });
 
   it("refuses anything that is not exactly one plugin id", () => {
@@ -44,30 +77,14 @@ describe("parseMcpPublicPath", () => {
       "/mcp/..",
       "/mcp/.%2e",
       "/mcp/antiphon;v=1",
+      "/mcp/bb--mcp",
+      `/mcp/${"a".repeat(65)}`,
       "/mcpx",
       "/mcp-antiphon",
       "/api/v1/plugins/antiphon/http/mcp",
     ]) {
       expect(parseMcpPublicPath(path), path).toBeNull();
     }
-  });
-});
-
-describe("per-endpoint scopes and paths", () => {
-  it("keeps bb's own endpoint unchanged", () => {
-    expect(mcpScopeForEndpoint(null)).toBe("bb");
-    expect(mcpLocalPath(null)).toBe(MCP_LOCAL_PATH);
-    expect(mcpResourceForOrigin("https://sawyer.getbb.app", null)).toBe(
-      "https://sawyer.getbb.app/mcp",
-    );
-  });
-
-  it("gives each plugin its own scope, resource and local route", () => {
-    expect(mcpScopeForEndpoint("antiphon")).toBe("plugin:antiphon");
-    expect(mcpLocalPath("antiphon")).toBe("/api/v1/plugins/antiphon/http/mcp");
-    expect(mcpResourceForOrigin("https://sawyer.getbb.app", "antiphon")).toBe(
-      "https://sawyer.getbb.app/mcp/antiphon",
-    );
   });
 });
 
@@ -82,35 +99,42 @@ describe("hasMcpScope", () => {
   });
 });
 
-describe("mcpPluginIdForScope", () => {
-  it("names the plugin a scope grants, and nothing for bb or malformed scopes", () => {
-    expect(mcpPluginIdForScope("plugin:antiphon")).toBe("antiphon");
-    expect(mcpPluginIdForScope("bb")).toBeNull();
-    expect(mcpPluginIdForScope("plugin:")).toBeNull();
-    expect(mcpPluginIdForScope("plugin:bb--mcp")).toBeNull();
-    expect(mcpPluginIdForScope("plugin:Antiphon")).toBeNull();
-    expect(mcpPluginIdForScope("")).toBeNull();
+describe("mcpEndpointForScope", () => {
+  it("maps a granted scope back to the one endpoint it reaches", () => {
+    expect(mcpEndpointForScope("bb")).toBe(BB_MCP_ENDPOINT);
+    expect(mcpEndpointForScope("plugin:antiphon")).toEqual(antiphon);
+  });
+
+  it("maps malformed or built-in plugin scopes to no endpoint", () => {
+    for (const scope of [
+      "",
+      "plugin:",
+      "plugin:bb--mcp",
+      "plugin:Antiphon",
+      "bb plugin:antiphon",
+      "admin",
+    ]) {
+      expect(mcpEndpointForScope(scope), scope).toBeNull();
+    }
   });
 });
 
 describe("parseMcpResource", () => {
-  it("parses bb's own resource with the bb scope", () => {
+  it("parses bb's own resource to bb's endpoint", () => {
     expect(parseMcpResource("https://sawyer.getbb.app/mcp", options)).toEqual({
       handle: "sawyer",
       resource: "https://sawyer.getbb.app/mcp",
-      pluginId: null,
-      scope: "bb",
+      endpoint: BB_MCP_ENDPOINT,
     });
   });
 
-  it("parses a plugin resource with only that plugin's scope", () => {
+  it("parses a plugin resource to that plugin's endpoint", () => {
     expect(
       parseMcpResource("https://sawyer.getbb.app/mcp/antiphon", options),
     ).toEqual({
       handle: "sawyer",
       resource: "https://sawyer.getbb.app/mcp/antiphon",
-      pluginId: "antiphon",
-      scope: "plugin:antiphon",
+      endpoint: antiphon,
     });
   });
 

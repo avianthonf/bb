@@ -1,12 +1,12 @@
 import { and, eq, isNull, lt, or } from "drizzle-orm";
 import {
+  BB_MCP_ENDPOINT,
   MCP_LOCAL_PATH,
   OAUTH_PROTECTED_RESOURCE_METADATA_PATH,
   type ConnectDb,
+  type McpEndpoint,
   hasMcpScope,
-  mcpPublicPath,
   mcpResourceForOrigin,
-  mcpScopeForEndpoint,
   oauthGrant,
   parseMcpPublicPath,
   verifyMcpAccessToken,
@@ -37,9 +37,9 @@ const grantCache = new SettledLookupCache<CachedGrant | null>();
 
 export function mcpProtectedResourceMetadataEndpoint(
   pathname: string,
-): { pluginId: string | null } | null {
+): McpEndpoint | null {
   if (pathname === OAUTH_PROTECTED_RESOURCE_METADATA_PATH) {
-    return { pluginId: null };
+    return BB_MCP_ENDPOINT;
   }
   if (!pathname.startsWith(`${OAUTH_PROTECTED_RESOURCE_METADATA_PATH}/`)) {
     return null;
@@ -81,16 +81,17 @@ export function isMcpLocalPath(pathname: string): boolean {
 
 export function mcpProtectedResourceMetadataResponse(
   origin: string,
-  pluginId: string | null,
+  endpoint: McpEndpoint,
   authorizationServer: string,
 ): Response {
   return Response.json(
     {
-      resource: mcpResourceForOrigin(origin, pluginId),
+      resource: mcpResourceForOrigin(origin, endpoint),
       authorization_servers: [authorizationServer],
-      scopes_supported: [mcpScopeForEndpoint(pluginId)],
+      scopes_supported: [endpoint.scope],
       bearer_methods_supported: ["header"],
-      resource_name: pluginId === null ? "bb" : `${pluginId} on bb`,
+      resource_name:
+        endpoint.kind === "bb" ? "bb" : `${endpoint.pluginId} on bb`,
     },
     { headers: { "cache-control": "public, max-age=300" } },
   );
@@ -98,13 +99,13 @@ export function mcpProtectedResourceMetadataResponse(
 
 export function mcpChallengeResponse(
   origin: string,
-  pluginId: string | null,
+  endpoint: McpEndpoint,
   error: "invalid_token" | null,
 ): Response {
   const parameters = [
     ...(error === null ? [] : [`error="${error}"`]),
-    `resource_metadata="${origin}${OAUTH_PROTECTED_RESOURCE_METADATA_PATH}${mcpPublicPath(pluginId)}"`,
-    `scope="${mcpScopeForEndpoint(pluginId)}"`,
+    `resource_metadata="${origin}${OAUTH_PROTECTED_RESOURCE_METADATA_PATH}${endpoint.publicPath}"`,
+    `scope="${endpoint.scope}"`,
   ];
   return Response.json(
     { error: "unauthorized" },
@@ -193,7 +194,7 @@ export async function authorizeMcpToken(
   token: string,
   options: {
     origin: string;
-    pluginId: string | null;
+    endpoint: McpEndpoint;
     userId: string;
     server: { id: string; revokedAt: Date | null };
     secret: string;
@@ -206,13 +207,13 @@ export async function authorizeMcpToken(
   const claims = await verifyMcpAccessToken(token, options.secret, now);
   if (claims === null) return null;
   if (
-    claims.resource !== mcpResourceForOrigin(options.origin, options.pluginId)
+    claims.resource !== mcpResourceForOrigin(options.origin, options.endpoint)
   ) {
     return null;
   }
   if (claims.userId !== options.userId) return null;
   if (claims.serverId !== options.server.id) return null;
-  const scope = mcpScopeForEndpoint(options.pluginId);
+  const { scope } = options.endpoint;
   if (!hasMcpScope(claims.scope, scope)) return null;
   const grant = await grantCache.read(claims.grantId, {
     now,
