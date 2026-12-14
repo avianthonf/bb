@@ -1079,7 +1079,7 @@ describe("token endpoint: authorization_code", () => {
     expect(await listOAuthGrantsForUser(db, "alice")).toHaveLength(2);
   });
 
-  it("caps live grants per client and server by revoking the oldest", async () => {
+  it("caps live grants per client, server and resource by revoking the oldest", async () => {
     const issued: TokenBody[] = [];
     for (let index = 0; index < OAUTH_MAX_GRANTS_PER_CLIENT + 2; index += 1) {
       issued.push(await exchange());
@@ -1106,6 +1106,31 @@ describe("token endpoint: authorization_code", () => {
     for (const kept of [...issued.slice(2), otherServer]) {
       await tokens(await refresh(kept.refresh_token));
     }
+  });
+
+  it("caps grants per resource so plugin grants never supersede the /mcp grant", async () => {
+    const bbGrant = await exchange();
+    now += 1000;
+    for (let index = 0; index < OAUTH_MAX_GRANTS_PER_CLIENT + 1; index += 1) {
+      await tokens(
+        await tokenRequest(
+          codeBody(
+            await authorize({ resource: PLUGIN_RESOURCE, scope: PLUGIN_SCOPE }),
+            { resource: PLUGIN_RESOURCE },
+          ),
+        ),
+      );
+      now += 1000;
+    }
+    const live = (await grantRows()).filter(
+      (grant) => grant.revokedAt === null,
+    );
+    expect(live.filter((grant) => grant.resource === RESOURCE)).toHaveLength(1);
+    expect(
+      live.filter((grant) => grant.resource === PLUGIN_RESOURCE),
+    ).toHaveLength(OAUTH_MAX_GRANTS_PER_CLIENT);
+    expect(await revokeReasons()).toEqual(["superseded"]);
+    await tokens(await refresh(bbGrant.refresh_token));
   });
 
   it("deletes the user's long-revoked grants when a new grant is created", async () => {

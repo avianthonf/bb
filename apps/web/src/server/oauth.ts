@@ -873,7 +873,7 @@ async function tokenResponse(
 
 async function trimGrantsForClient(
   db: ConnectDb,
-  grant: Pick<GrantRow, "id" | "userId" | "serverId" | "clientId">,
+  grant: Pick<GrantRow, "id" | "userId" | "serverId" | "clientId" | "resource">,
   now: number,
 ): Promise<void> {
   const excess = await db
@@ -884,6 +884,7 @@ async function trimGrantsForClient(
         eq(oauthGrant.userId, grant.userId),
         eq(oauthGrant.serverId, grant.serverId),
         eq(oauthGrant.clientId, grant.clientId),
+        eq(oauthGrant.resource, grant.resource),
         isNull(oauthGrant.revokedAt),
         ne(oauthGrant.id, grant.id),
       ),
