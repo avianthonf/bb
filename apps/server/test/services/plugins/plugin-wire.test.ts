@@ -75,6 +75,10 @@ const WIRE_SOURCE = `
       auth: "local",
       experimental_oauthScope: "bb",
     });
+    bb.http.route("POST", "/mcp", (c: any) => c.json({ plugin: true }), {
+      auth: "local",
+      experimental_oauthScope: "plugin:wire",
+    });
     bb.http.route("GET", "/boom", () => {
       throw new Error("route boom");
     });
@@ -600,6 +604,33 @@ describe("plugin wire surfaces (http/rpc dispatcher + realtime)", () => {
       },
     );
     expect(signedIn.status).toBe(200);
+  });
+
+  it("admits a plugin scope only on that plugin's route", async () => {
+    const tunnelled = (method: string, path: string, scope: string) =>
+      harness.app.request(`${BASE}/api/v1/plugins/wire/http/${path}`, {
+        method,
+        headers: {
+          "content-type": "application/json",
+          "x-bb-tunnel-marker": harness.deps.access.tunnelMarker,
+          "x-bb-gate-auth": "oauth",
+          "x-bb-gate-oauth-scope": scope,
+        },
+        body: method === "GET" ? undefined : "{}",
+      });
+    const granted = await tunnelled("POST", "mcp", "plugin:wire");
+    expect(granted.status).toBe(200);
+    expect(await granted.json()).toEqual({ plugin: true });
+    for (const scope of ["bb", "plugin:other", "plugin:wire-2"]) {
+      const refused = await tunnelled("POST", "mcp", scope);
+      expect(refused.status).toBe(403);
+      expect(await refused.json()).toEqual({
+        ok: false,
+        error: 'This OAuth grant does not include the "plugin:wire" scope',
+      });
+    }
+    expect((await tunnelled("GET", "scoped", "plugin:wire")).status).toBe(403);
+    expect((await tunnelled("GET", "hello", "plugin:wire")).status).toBe(401);
   });
 
   it("maps unknown route → 404, unknown plugin → 404, disabled plugin → 503", async () => {
