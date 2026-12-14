@@ -14,7 +14,7 @@ export const OAUTH_REVOKE_PATH = "/oauth/revoke";
 
 export const MCP_SCOPE = "bb";
 export const MCP_SCOPES = [MCP_SCOPE] as const;
-export type McpScope = (typeof MCP_SCOPES)[number];
+export const MCP_PLUGIN_SCOPE_PREFIX = "plugin:";
 
 export const OAUTH_CODE_TTL_MS = 60 * 1000;
 export const OAUTH_ACCESS_TOKEN_TTL_MS = 60 * 60 * 1000;
@@ -53,23 +53,58 @@ export const GATE_OAUTH_GRANT_HEADER = "x-bb-gate-oauth-grant";
 
 const ACCESS_TOKEN_SIGNING_CONTEXT = "bb-mcp-access-token-v1";
 
-export function parseMcpScopes(value: string | null | undefined): McpScope[] {
-  if (!value) return [];
-  const requested = new Set(value.split(/\s+/u).filter(Boolean));
-  return MCP_SCOPES.filter((scope) => requested.has(scope));
+const MCP_PLUGIN_ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/u;
+const BUILT_IN_PLUGIN_ID_PREFIX = "bb--";
+
+function isMcpPluginId(value: string): boolean {
+  return (
+    MCP_PLUGIN_ID_PATTERN.test(value) &&
+    !value.startsWith(BUILT_IN_PLUGIN_ID_PREFIX)
+  );
 }
 
-export function formatMcpScopes(scopes: readonly McpScope[]): string {
-  return MCP_SCOPES.filter((scope) => scopes.includes(scope)).join(" ");
+export function mcpScopeForEndpoint(pluginId: string | null): string {
+  return pluginId === null
+    ? MCP_SCOPE
+    : `${MCP_PLUGIN_SCOPE_PREFIX}${pluginId}`;
 }
 
-export function mcpResourceForOrigin(origin: string): string {
-  return `${origin}${MCP_PUBLIC_PATH}`;
+export function mcpPublicPath(pluginId: string | null): string {
+  return pluginId === null ? MCP_PUBLIC_PATH : `${MCP_PUBLIC_PATH}/${pluginId}`;
+}
+
+export function mcpLocalPath(pluginId: string | null): string {
+  return pluginId === null
+    ? MCP_LOCAL_PATH
+    : `/api/v1/plugins/${pluginId}/http/mcp`;
+}
+
+export function parseMcpPublicPath(
+  pathname: string,
+): { pluginId: string | null } | null {
+  if (pathname === MCP_PUBLIC_PATH) return { pluginId: null };
+  const prefix = `${MCP_PUBLIC_PATH}/`;
+  if (!pathname.startsWith(prefix)) return null;
+  const pluginId = pathname.slice(prefix.length);
+  return isMcpPluginId(pluginId) ? { pluginId } : null;
+}
+
+export function mcpResourceForOrigin(
+  origin: string,
+  pluginId: string | null,
+): string {
+  return `${origin}${mcpPublicPath(pluginId)}`;
+}
+
+export function hasMcpScope(value: string, scope: string): boolean {
+  return value.split(/\s+/u).includes(scope);
 }
 
 export interface ParsedMcpResource {
   handle: string;
   resource: string;
+  pluginId: string | null;
+  scope: string;
 }
 
 export function parseMcpResource(
@@ -92,12 +127,15 @@ export function parseMcpResource(
     return null;
   }
   if (url.username || url.password || url.search || url.hash) return null;
-  if (url.pathname !== MCP_PUBLIC_PATH) return null;
+  const endpoint = parseMcpPublicPath(url.pathname);
+  if (endpoint === null) return null;
   const parsed = parseVisitorHost(url.hostname, options.baseDomain);
   if (parsed === null || parsed.target !== null) return null;
   return {
     handle: parsed.handle,
-    resource: mcpResourceForOrigin(url.origin),
+    resource: mcpResourceForOrigin(url.origin, endpoint.pluginId),
+    pluginId: endpoint.pluginId,
+    scope: mcpScopeForEndpoint(endpoint.pluginId),
   };
 }
 

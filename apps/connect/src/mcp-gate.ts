@@ -1,13 +1,13 @@
 import { and, eq, isNull, lt, or } from "drizzle-orm";
 import {
   MCP_LOCAL_PATH,
+  MCP_SCOPE,
   MCP_SCOPES,
   OAUTH_PROTECTED_RESOURCE_METADATA_PATH,
   type ConnectDb,
-  formatMcpScopes,
+  hasMcpScope,
   mcpResourceForOrigin,
   oauthGrant,
-  parseMcpScopes,
   verifyMcpAccessToken,
   first,
 } from "@bb/connect-db";
@@ -78,7 +78,7 @@ export function mcpProtectedResourceMetadataResponse(
 ): Response {
   return Response.json(
     {
-      resource: mcpResourceForOrigin(origin),
+      resource: mcpResourceForOrigin(origin, null),
       authorization_servers: [authorizationServer],
       scopes_supported: [...MCP_SCOPES],
       bearer_methods_supported: ["header"],
@@ -195,11 +195,12 @@ export async function authorizeMcpToken(
   if (options.server.revokedAt != null) return null;
   const claims = await verifyMcpAccessToken(token, options.secret, now);
   if (claims === null) return null;
-  if (claims.resource !== mcpResourceForOrigin(options.origin)) return null;
+  if (claims.resource !== mcpResourceForOrigin(options.origin, null)) {
+    return null;
+  }
   if (claims.userId !== options.userId) return null;
   if (claims.serverId !== options.server.id) return null;
-  const scope = formatMcpScopes(parseMcpScopes(claims.scope));
-  if (scope === "") return null;
+  if (!hasMcpScope(claims.scope, MCP_SCOPE)) return null;
   const grant = await grantCache.read(claims.grantId, {
     now,
     expires: () => now + MCP_GRANT_CACHE_TTL_MS,
@@ -219,7 +220,7 @@ export async function authorizeMcpToken(
   }
   return {
     forward: {
-      scope,
+      scope: MCP_SCOPE,
       grantId: claims.grantId,
       clientName: headerSafeClientName(claims.clientName),
     },

@@ -1,7 +1,6 @@
 import { and, desc, eq, isNull, lt, ne, or } from "drizzle-orm";
 import {
   type ConnectDb,
-  MCP_SCOPE,
   MCP_SCOPES,
   OAUTH_ACCESS_TOKEN_TTL_MS,
   OAUTH_AUTHORIZE_PATH,
@@ -15,11 +14,11 @@ import {
   OAUTH_REVOKED_GRANT_RETENTION_MS,
   OAUTH_TOKEN_PATH,
   auditLog,
+  hasMcpScope,
   oauthCode,
   oauthGrant,
   oauthRefreshToken,
   parseMcpResource,
-  parseMcpScopes,
   resolveServerCredential,
   rowsChanged,
   server,
@@ -66,6 +65,7 @@ export interface OAuthConsentView {
   loopbackRedirect: boolean;
   serverHandle: string;
   serverName: string;
+  pluginId: string | null;
 }
 
 export type OAuthAuthorizeResult =
@@ -394,6 +394,8 @@ interface ValidAuthorization {
   state: string | null;
   server: ServerRow;
   resource: string;
+  pluginId: string | null;
+  scope: string;
   codeChallenge: string;
 }
 
@@ -503,7 +505,7 @@ async function validateAuthorization(
   if (
     rawScope !== null &&
     rawScope.trim() !== "" &&
-    parseMcpScopes(rawScope).length === 0
+    !hasMcpScope(rawScope, parsedResource.scope)
   ) {
     return fail("invalid_scope", "no supported scope was requested");
   }
@@ -515,6 +517,8 @@ async function validateAuthorization(
     state,
     server: target,
     resource: parsedResource.resource,
+    pluginId: parsedResource.pluginId,
+    scope: parsedResource.scope,
     codeChallenge,
   };
 }
@@ -538,6 +542,7 @@ export async function prepareOAuthAuthorization(
       loopbackRedirect: isLoopbackHttpUrl(redirectUrl),
       serverHandle: validated.server.subdomain,
       serverName: validated.server.name,
+      pluginId: validated.pluginId,
     },
   };
 }
@@ -574,7 +579,7 @@ export async function completeOAuthAuthorization(
     clientName: validated.client.clientName,
     redirectUri: validated.redirectUri,
     resource: validated.resource,
-    scope: MCP_SCOPE,
+    scope: validated.scope,
     codeChallenge: validated.codeChallenge,
     expiresAt: new Date(now + OAUTH_CODE_TTL_MS),
     createdAt: new Date(now),

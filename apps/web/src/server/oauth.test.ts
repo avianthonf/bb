@@ -46,6 +46,8 @@ const ENV: OAuthEnv = {
 const CLIENT_ID = "https://claude.example/oauth/client.json";
 const REDIRECT_URI = "https://claude.example/callback?tenant=1";
 const RESOURCE = "https://alice.getbb.app/mcp";
+const PLUGIN_RESOURCE = "https://alice.getbb.app/mcp/antiphon";
+const PLUGIN_SCOPE = "plugin:antiphon";
 const VERIFIER = "v".repeat(64);
 const JSON_HEADERS = { "content-type": "application/json" };
 const CHATGPT_CLIENT_ID = "https://chatgpt.com/oauth/client.json";
@@ -597,7 +599,22 @@ describe("authorization requests", () => {
         loopbackRedirect: true,
         serverHandle: "alice",
         serverName: "alice-box",
+        pluginId: null,
       },
+    });
+  });
+
+  it("names the plugin when the resource is a plugin's MCP endpoint", async () => {
+    const result = await prepareOAuthAuthorization(
+      ENV,
+      db,
+      "alice",
+      authorizeParams({ resource: PLUGIN_RESOURCE, scope: PLUGIN_SCOPE }),
+      deps(),
+    );
+    expect(result).toMatchObject({
+      kind: "consent",
+      consent: { serverHandle: "alice", pluginId: "antiphon" },
     });
   });
 
@@ -650,6 +667,12 @@ describe("authorization requests", () => {
     ["invalid_target", { resource: "https://alice.next.getbb.app/mcp" }],
     ["invalid_target", { resource: "https://alice.other.getbb.app/mcp" }],
     ["invalid_scope", { scope: "admin offline_access" }],
+    ["invalid_target", { resource: "https://alice.getbb.app/mcp/bb--mcp" }],
+    ["invalid_target", { resource: "https://alice.getbb.app/mcp/antiphon/" }],
+    ["invalid_target", { resource: "https://bob.getbb.app/mcp/antiphon" }],
+    ["invalid_scope", { scope: PLUGIN_SCOPE }],
+    ["invalid_scope", { resource: PLUGIN_RESOURCE, scope: "bb" }],
+    ["invalid_scope", { resource: PLUGIN_RESOURCE, scope: "plugin:other" }],
   ])("shows an error page naming %s for %o", async (error, over) => {
     for (const result of [
       await prepareOAuthAuthorization(
@@ -822,6 +845,71 @@ describe("authorization requests", () => {
       expect((await grantRows())[0]?.scope).toBe("bb");
     },
   );
+});
+
+describe("plugin MCP endpoints", () => {
+  const pluginCode = (scope: string | null = PLUGIN_SCOPE) =>
+    authorize({ resource: PLUGIN_RESOURCE, scope });
+
+  it.each([[PLUGIN_SCOPE], [null], [""], [`${PLUGIN_SCOPE} bb`]])(
+    "grants only the plugin's scope when the requested scope is %o",
+    async (scope) => {
+      const body = await tokens(
+        await tokenRequest(
+          codeBody(await pluginCode(scope), { resource: PLUGIN_RESOURCE }),
+        ),
+      );
+      expect(body.scope).toBe(PLUGIN_SCOPE);
+      expect((await grantRows())[0]).toMatchObject({
+        resource: PLUGIN_RESOURCE,
+        scope: PLUGIN_SCOPE,
+      });
+      expect(
+        await verifyMcpAccessToken(
+          body.access_token,
+          ENV.BETTER_AUTH_SECRET,
+          T0,
+        ),
+      ).toMatchObject({ resource: PLUGIN_RESOURCE, scope: PLUGIN_SCOPE });
+    },
+  );
+
+  it("keeps the plugin's resource and scope across a refresh", async () => {
+    const first = await tokens(
+      await tokenRequest(codeBody(await pluginCode())),
+    );
+    const second = await tokens(
+      await refresh(first.refresh_token, CLIENT_ID, {
+        resource: PLUGIN_RESOURCE,
+      }),
+    );
+    expect(second.scope).toBe(PLUGIN_SCOPE);
+    expect(
+      await verifyMcpAccessToken(
+        second.access_token,
+        ENV.BETTER_AUTH_SECRET,
+        T0,
+      ),
+    ).toMatchObject({ resource: PLUGIN_RESOURCE, scope: PLUGIN_SCOPE });
+  });
+
+  it("refuses to move a plugin grant to another endpoint", async () => {
+    for (const resource of [RESOURCE, "https://alice.getbb.app/mcp/other"]) {
+      await expectTokenError(
+        await tokenRequest(codeBody(await pluginCode(), { resource })),
+        "invalid_grant",
+      );
+    }
+    const issued = await tokens(
+      await tokenRequest(codeBody(await pluginCode())),
+    );
+    for (const resource of [RESOURCE, "https://alice.getbb.app/mcp/other"]) {
+      await expectTokenError(
+        await refresh(issued.refresh_token, CLIENT_ID, { resource }),
+        "invalid_grant",
+      );
+    }
+  });
 });
 
 describe("token endpoint: authorization_code", () => {
