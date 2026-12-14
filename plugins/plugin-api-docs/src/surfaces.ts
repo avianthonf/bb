@@ -1357,6 +1357,7 @@ export const SURFACE_GROUPS: SurfaceGroup[] = [
           "RPC error codes may grow: switch on error.code with a fallback. Newer server codes become unknown_error with the original serverCode; transport_error and invalid_response cover client failures. CLI output preserves unknown codes",
           "Before a handler runs, the route fails with plugin_not_found (404), plugin_not_running (503), invalid_caller (403), forbidden_origin (403) or unsupported_media_type (415)",
           'An HTTP route with auth "local" and experimental_oauthScope also admits OAuth clients a gate let in with that scope; a client without it gets 403 before the handler runs',
+          'bb connect serves a plugin\'s /mcp route with experimental_oauthScope "plugin:<id>" at https://<handle>.getbb.app/mcp/<id>, to clients the user approved for that plugin only',
         ],
         apiSymbols: [
           "PluginRpc",

@@ -354,8 +354,11 @@ Auth modes:
   register its `/mcp` route with `experimental_oauthScope: "plugin:<id>"`.
   bb connect then serves it at `https://<handle>.getbb.app/mcp/<id>`: users
   add that address in ChatGPT or Claude and approve access to this plugin
-  only. A token for it reaches no other plugin and not bb's own `/mcp`. A
-  plugin route without the scope answers those clients 401.
+  only. A token for it reaches no other plugin and not bb's own `/mcp`.
+  bb connect forwards it only to this plugin's `/mcp` route; a `local`
+  route there that does not declare the scope answers those clients 401. Plugin
+  ids served this way are at most 64 characters, and built-in `bb--`
+  plugins are not. This is experimental and may change.
 - `"token"` — requires the per-plugin token (`bb plugin token <id>`;
   `--rotate` generates a new one, invalidating the old) via the
   `x-bb-plugin-token` header or `?token=`. Right for external scripts

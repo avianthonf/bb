@@ -18,7 +18,7 @@ The MCP server plugin lets an MCP client control this bb. It is off by default. 
 
 Access to `/mcp` is all or nothing. An approved app can run any `bb` command: it can see everything in this bb, and it can start and message agents and open terminals, which run commands and change files on the machines this bb controls. Approve only apps you trust, and disconnect the ones you no longer use.
 
-A third-party plugin can serve its own MCP server at `https://<your bb connect address>/mcp/<plugin id>`. Approving an app there lets it use that plugin's MCP tools and nothing else in this bb.
+A third-party plugin can serve its own MCP server at `https://<your bb connect address>/mcp/<plugin id>`. Approving an app there lets it use that plugin's MCP tools and nothing else in this bb. The approval belongs to the plugin id, not the package: uninstalling the plugin does not disconnect the app, so revoke it too, and a later plugin with the same id would be reachable by it.
 
 ## Connected apps
 

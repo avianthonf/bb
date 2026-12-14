@@ -2623,6 +2623,21 @@ should accept several scopes, whether OAuth clients should be able to reach
 anything outside plugin routes, and whether core should refuse a route that
 declares another plugin's `plugin:<id>` scope.
 
+Known limits of `plugin:<id>`:
+
+- A grant names a plugin id, not a package. Uninstalling the plugin does not
+  revoke it, and a different package that derives the same id (the npm scope
+  is dropped) inherits it. Revoking a plugin's grants on uninstall is a
+  candidate follow-up.
+- The account service does not know which plugins a bb runs, so the consent
+  page can name a plugin the bb does not have; the tunnelled request then
+  gets the host's 404.
+- The authorization server's metadata lists only `bb` in `scopes_supported`.
+  Each endpoint's protected-resource metadata lists its own scope, which is
+  where MCP clients read it.
+- WebSocket routes cannot admit OAuth clients: a `local` WebSocket route
+  refuses them whatever their scope, so a plugin's MCP server must use HTTP.
+
 ## `app.slots.internal_DO_NOT_USE_setupGuideSection` (`@get-bb/plugin-sdk/app`)
 
 Internal to bb's bundled `connect` plugin: the `internal_DO_NOT_USE_` prefix marks members that are not part of the plugin API and may change or disappear in any release. They are left out of the Plugin Guide and the API index, but nothing enforces this at runtime: any plugin that calls one is accepted.
