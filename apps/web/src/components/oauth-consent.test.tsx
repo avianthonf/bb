@@ -21,6 +21,7 @@ function consentView(overrides: Partial<OAuthConsentView>): OAuthConsentView {
     loopbackRedirect: false,
     serverHandle: "sawyer",
     serverName: "Sawyer's bb",
+    pluginId: null,
     ...overrides,
   };
 }
@@ -96,6 +97,23 @@ describe("OAuth consent card", () => {
     expect(html).toContain("Only approve apps you trust.");
     expect(html).not.toContain("<input");
     expect(html).not.toContain("An app on this computer");
+    expect(html).not.toContain("Plugin");
+  });
+
+  it("limits what approving allows to the plugin's tools for a plugin endpoint", () => {
+    const html = renderToStaticMarkup(
+      <OAuthConsentBody
+        consent={consentView({ pluginId: "antiphon" })}
+        busy={null}
+        notice={null}
+        onDecide={() => {}}
+      />,
+    );
+    expect(html).toContain("Plugin");
+    expect(html).toContain("antiphon");
+    expect(html).toContain("and nothing else in it");
+    expect(html).not.toContain("can see everything in this bb");
+    expect(html).not.toContain("start and steer agents");
   });
 
   it("adds a caution line when the sign-in goes to an app on this computer", () => {

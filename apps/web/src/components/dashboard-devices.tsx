@@ -4,6 +4,8 @@ import { Overlay, RowMenu } from "@/components/connect-ui";
 import { cn } from "@/lib/utils";
 import {
   appStatus,
+  appTarget,
+  appTitle,
   deviceStatus,
   deviceTitle,
   splitUnused,
@@ -215,7 +217,7 @@ function AppRow({
   return (
     <>
       <ItemRow
-        title={`${grant.clientName} · ${grant.serverHandle}`}
+        title={appTitle(grant)}
         status={appStatus(grant, Date.now())}
         menu={
           <RowMenu
@@ -232,7 +234,7 @@ function AppRow({
       {confirming && (
         <ConfirmRemoval
           title={`Disconnect ${grant.clientName}?`}
-          body={`${grant.clientName} can no longer use ${grant.serverHandle}. You can connect it again from ${grant.clientName}.`}
+          body={`${grant.clientName} can no longer use ${appTarget(grant)}. You can connect it again from ${grant.clientName}.`}
           action="Disconnect"
           onConfirm={() => onRevoke(grant)}
           onCancel={() => setConfirming(false)}

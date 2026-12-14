@@ -1,7 +1,6 @@
 import { and, desc, eq, isNull, lt, ne, or } from "drizzle-orm";
 import {
   type ConnectDb,
-  MCP_SCOPE,
   MCP_SCOPES,
   OAUTH_ACCESS_TOKEN_TTL_MS,
   OAUTH_AUTHORIZE_PATH,
@@ -15,11 +14,13 @@ import {
   OAUTH_REVOKED_GRANT_RETENTION_MS,
   OAUTH_TOKEN_PATH,
   auditLog,
+  type McpEndpoint,
+  hasMcpScope,
+  mcpEndpointForScope,
   oauthCode,
   oauthGrant,
   oauthRefreshToken,
   parseMcpResource,
-  parseMcpScopes,
   resolveServerCredential,
   rowsChanged,
   server,
@@ -59,6 +60,10 @@ export interface OAuthAuthorizeDeps {
   now?: () => number;
 }
 
+function limitedPluginId(endpoint: McpEndpoint | null): string | null {
+  return endpoint?.kind === "plugin" ? endpoint.pluginId : null;
+}
+
 export interface OAuthConsentView {
   clientName: string;
   clientIdHost: string;
@@ -66,6 +71,7 @@ export interface OAuthConsentView {
   loopbackRedirect: boolean;
   serverHandle: string;
   serverName: string;
+  pluginId: string | null;
 }
 
 export type OAuthAuthorizeResult =
@@ -83,6 +89,7 @@ export interface OAuthGrantView {
   serverId: string;
   serverHandle: string;
   scope: string;
+  pluginId: string | null;
   createdAt: number;
   lastUsedAt: number | null;
 }
@@ -394,6 +401,7 @@ interface ValidAuthorization {
   state: string | null;
   server: ServerRow;
   resource: string;
+  endpoint: McpEndpoint;
   codeChallenge: string;
 }
 
@@ -503,7 +511,7 @@ async function validateAuthorization(
   if (
     rawScope !== null &&
     rawScope.trim() !== "" &&
-    parseMcpScopes(rawScope).length === 0
+    !hasMcpScope(rawScope, parsedResource.endpoint.scope)
   ) {
     return fail("invalid_scope", "no supported scope was requested");
   }
@@ -515,6 +523,7 @@ async function validateAuthorization(
     state,
     server: target,
     resource: parsedResource.resource,
+    endpoint: parsedResource.endpoint,
     codeChallenge,
   };
 }
@@ -538,6 +547,7 @@ export async function prepareOAuthAuthorization(
       loopbackRedirect: isLoopbackHttpUrl(redirectUrl),
       serverHandle: validated.server.subdomain,
       serverName: validated.server.name,
+      pluginId: limitedPluginId(validated.endpoint),
     },
   };
 }
@@ -574,7 +584,7 @@ export async function completeOAuthAuthorization(
     clientName: validated.client.clientName,
     redirectUri: validated.redirectUri,
     resource: validated.resource,
-    scope: MCP_SCOPE,
+    scope: validated.endpoint.scope,
     codeChallenge: validated.codeChallenge,
     expiresAt: new Date(now + OAUTH_CODE_TTL_MS),
     createdAt: new Date(now),
@@ -657,6 +667,7 @@ function toGrantView(row: {
 }): OAuthGrantView {
   return {
     ...row,
+    pluginId: limitedPluginId(mcpEndpointForScope(row.scope)),
     createdAt: row.createdAt.getTime(),
     lastUsedAt: row.lastUsedAt?.getTime() ?? null,
   };
@@ -862,7 +873,7 @@ async function tokenResponse(
 
 async function trimGrantsForClient(
   db: ConnectDb,
-  grant: Pick<GrantRow, "id" | "userId" | "serverId" | "clientId">,
+  grant: Pick<GrantRow, "id" | "userId" | "serverId" | "clientId" | "resource">,
   now: number,
 ): Promise<void> {
   const excess = await db
@@ -873,6 +884,7 @@ async function trimGrantsForClient(
         eq(oauthGrant.userId, grant.userId),
         eq(oauthGrant.serverId, grant.serverId),
         eq(oauthGrant.clientId, grant.clientId),
+        eq(oauthGrant.resource, grant.resource),
         isNull(oauthGrant.revokedAt),
         ne(oauthGrant.id, grant.id),
       ),

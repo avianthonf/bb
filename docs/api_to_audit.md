@@ -2610,12 +2610,33 @@ the scope. Core answers a client without the scope with 403
 clients. Registration throws for a scope that is not one OAuth scope token, or
 for any auth mode but `local`. Core path: the plugin HTTP dispatcher
 (`apps/server/src/routes/plugins.ts`) runs the check before the handler, from
-the same request resolution as core's routes. Caller: the bundled `mcp`
-plugin's `/mcp` route, scope `bb`.
+the same request resolution as core's routes. Callers: the bundled `mcp`
+plugin's `/mcp` route, scope `bb`, which bb connect serves at
+`https://<handle>.getbb.app/mcp`; and a third-party plugin's `/mcp` route,
+scope `plugin:<id>`, which bb connect serves at
+`https://<handle>.getbb.app/mcp/<id>`. bb connect forwards only the scope of
+the endpoint a token was issued for, so a plugin token never carries `bb` or
+another plugin's scope.
 
 **Audit before stabilizing.** Whether WebSocket routes need it, whether a route
-should accept several scopes, and whether OAuth clients should be able to reach
-anything outside plugin routes.
+should accept several scopes, whether OAuth clients should be able to reach
+anything outside plugin routes, and whether core should refuse a route that
+declares another plugin's `plugin:<id>` scope.
+
+Known limits of `plugin:<id>`:
+
+- A grant names a plugin id, not a package. Uninstalling the plugin does not
+  revoke it, and a different package that derives the same id (the npm scope
+  is dropped) inherits it. Revoking a plugin's grants on uninstall is a
+  candidate follow-up.
+- The account service does not know which plugins a bb runs, so the consent
+  page can name a plugin the bb does not have; the tunnelled request then
+  gets the host's 404.
+- The authorization server's metadata lists only `bb` in `scopes_supported`.
+  Each endpoint's protected-resource metadata lists its own scope, which is
+  where MCP clients read it.
+- WebSocket routes cannot admit OAuth clients: a `local` WebSocket route
+  refuses them whatever their scope, so a plugin's MCP server must use HTTP.
 
 ## `app.slots.internal_DO_NOT_USE_setupGuideSection` (`@get-bb/plugin-sdk/app`)
 

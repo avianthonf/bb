@@ -100,6 +100,11 @@ export function OAuthConsentBody({
             <code className="font-mono">{consent.serverHandle}</code>
           </span>
         </Fact>
+        {consent.pluginId === null ? null : (
+          <Fact label="Plugin">
+            <code className="font-mono">{consent.pluginId}</code>
+          </Fact>
+        )}
         <Fact label="Afterwards">
           You&rsquo;ll be sent to{" "}
           <code className="font-mono">{consent.redirectHost}</code>
@@ -112,12 +117,22 @@ export function OAuthConsentBody({
         </p>
       ) : null}
       <h4 className="mt-4 text-sm font-semibold">What approving allows</h4>
-      <p className="mt-1 text-sm text-muted-foreground">
-        {consent.clientName} can see everything in this bb: threads, projects,
-        environments, diffs, and settings. It can also start and steer agents,
-        which run commands and change files on the machines this bb controls.
-        Only approve apps you trust.
-      </p>
+      {consent.pluginId === null ? (
+        <p className="mt-1 text-sm text-muted-foreground">
+          {consent.clientName} can see everything in this bb: threads, projects,
+          environments, diffs, and settings. It can also start and steer agents,
+          which run commands and change files on the machines this bb controls.
+          Only approve apps you trust.
+        </p>
+      ) : (
+        <p className="mt-1 text-sm text-muted-foreground">
+          {consent.clientName} can use the MCP tools of the{" "}
+          <code className="font-mono">{consent.pluginId}</code> plugin on this
+          bb, and nothing else in it. What those tools can do is up to the
+          plugin, which runs on the machine that hosts this bb. Only approve
+          apps you trust with that plugin.
+        </p>
+      )}
       {notice}
       <div className="mt-4 flex justify-end gap-2">
         <Button

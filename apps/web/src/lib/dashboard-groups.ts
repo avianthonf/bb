@@ -56,3 +56,16 @@ export function appStatus(grant: OAuthGrantView, now: number): string {
     ? "Never used"
     : usedOn(grant.lastUsedAt, now);
 }
+
+export function appTitle(grant: OAuthGrantView): string {
+  const pluginId = grant.pluginId;
+  const title = `${grant.clientName} · ${grant.serverHandle}`;
+  return pluginId === null ? title : `${title} · ${pluginId} plugin`;
+}
+
+export function appTarget(grant: OAuthGrantView): string {
+  const pluginId = grant.pluginId;
+  return pluginId === null
+    ? grant.serverHandle
+    : `the ${pluginId} plugin on ${grant.serverHandle}`;
+}

@@ -349,7 +349,7 @@ Auth modes:
 
 - `"local"` (default) — a signed-in caller (anyone while Require sign-in is
   off) with no `Origin` or a BB app origin; non-GET must be `application/json`.
-  `experimental_oauthScope: "<scope>"` also admits gate OAuth clients with it.
+  `experimental_oauthScope: "<scope>"` also admits gate OAuth clients with it; for a plugin's own MCP server see "Remote MCP clients" in backend-machines.md.
 - `"token"` — requires the per-plugin token (`bb plugin token <id>`;
   `--rotate` generates a new one, invalidating the old) via the
   `x-bb-plugin-token` header or `?token=`. Right for external scripts

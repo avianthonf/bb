@@ -79,6 +79,8 @@ async function seedGrant(over: {
   serverId?: string;
   revokedAt?: Date | null;
   lastUsedAt?: Date | null;
+  resource?: string;
+  scope?: string;
 }): Promise<void> {
   await db.insert(oauthGrant).values({
     id: over.id,
@@ -86,8 +88,8 @@ async function seedGrant(over: {
     serverId: over.serverId ?? serverId,
     clientId: "client-1",
     clientName: "Claude",
-    resource: `https://${handle}.${BASE}/mcp`,
-    scope: "bb",
+    resource: over.resource ?? `https://${handle}.${BASE}/mcp`,
+    scope: over.scope ?? "bb",
     createdAt: new Date(START),
     lastUsedAt: over.lastUsedAt ?? null,
     revokedAt: over.revokedAt ?? null,
@@ -205,16 +207,21 @@ function token(over: Partial<McpAccessTokenClaims> = {}): Promise<string> {
   );
 }
 
-function challenge(error: boolean): string {
-  return `Bearer ${error ? 'error="invalid_token", ' : ""}resource_metadata="https://${handle}.${BASE}/.well-known/oauth-protected-resource/mcp", scope="bb"`;
+function challenge(error: boolean, pluginId: string | null = null): string {
+  const endpoint = pluginId === null ? "/mcp" : `/mcp/${pluginId}`;
+  const scope = pluginId === null ? "bb" : `plugin:${pluginId}`;
+  return `Bearer ${error ? 'error="invalid_token", ' : ""}resource_metadata="https://${handle}.${BASE}/.well-known/oauth-protected-resource${endpoint}", scope="${scope}"`;
 }
 
 async function expectChallenge(
   response: Response,
   error: boolean,
+  pluginId: string | null = null,
 ): Promise<void> {
   expect(response.status).toBe(401);
-  expect(response.headers.get("www-authenticate")).toBe(challenge(error));
+  expect(response.headers.get("www-authenticate")).toBe(
+    challenge(error, pluginId),
+  );
   expect(response.headers.get("content-type")).toContain("application/json");
   expect(await response.json()).toEqual({ error: "unauthorized" });
 }
@@ -563,6 +570,216 @@ describe("MCP bearer authentication", () => {
     expect(response.status).toBe(503);
     expect(response.headers.get("content-type")).toContain("text/plain");
     expect(await response.text()).toBe("bb connect: tunnel offline\n");
+  });
+});
+
+describe("MCP plugin endpoints", () => {
+  const PLUGIN = "antiphon";
+  const pluginGrantId = () => `${grantId}-${PLUGIN}`;
+  const pluginResource = (plugin = PLUGIN) =>
+    `https://${handle}.${BASE}/mcp/${plugin}`;
+
+  function pluginToken(
+    over: Partial<McpAccessTokenClaims> = {},
+  ): Promise<string> {
+    return token({
+      grantId: pluginGrantId(),
+      resource: pluginResource(),
+      scope: `plugin:${PLUGIN}`,
+      ...over,
+    });
+  }
+
+  beforeEach(async () => {
+    await seedGrant({
+      id: pluginGrantId(),
+      resource: pluginResource(),
+      scope: `plugin:${PLUGIN}`,
+    });
+  });
+
+  it("serves protected resource metadata for the plugin's endpoint", async () => {
+    const { env, ctx, captured } = makeEnv(() => new Response("origin"));
+    const response = await worker.fetch(
+      visit(`/.well-known/oauth-protected-resource/mcp/${PLUGIN}`),
+      env as never,
+      ctx,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      resource: pluginResource(),
+      authorization_servers: ["https://getbb.app"],
+      scopes_supported: [`plugin:${PLUGIN}`],
+      bearer_methods_supported: ["header"],
+      resource_name: `${PLUGIN} on bb`,
+    });
+    expect(captured).toHaveLength(0);
+  });
+
+  it("challenges with the plugin's metadata and scope", async () => {
+    const { env, ctx, captured } = makeEnv(() => new Response("origin"));
+    await expectChallenge(
+      await worker.fetch(
+        visit(`/mcp/${PLUGIN}`, { method: "POST", body: "{}" }),
+        env as never,
+        ctx,
+      ),
+      false,
+      PLUGIN,
+    );
+    expect(captured).toHaveLength(0);
+  });
+
+  it("forwards a plugin token to that plugin's route with only its scope", async () => {
+    const { env, ctx, captured } = makeEnv(() => new Response("origin"));
+    const response = await worker.fetch(
+      visit(`/mcp/${PLUGIN}?cursor=1`, {
+        method: "POST",
+        body: '{"jsonrpc":"2.0"}',
+        headers: {
+          authorization: `Bearer ${await pluginToken()}`,
+          cookie: SESSION_COOKIE,
+          [GATE_OAUTH_SCOPE_HEADER]: "bb",
+        },
+      }),
+      env as never,
+      ctx,
+    );
+    expect(response.status).toBe(200);
+    expect(captured).toHaveLength(1);
+    const forwarded = captured[0];
+    const forwardedUrl = new URL(forwarded.url);
+    expect(forwardedUrl.pathname).toBe(`/api/v1/plugins/${PLUGIN}/http/mcp`);
+    expect(forwardedUrl.search).toBe("?cursor=1");
+    expect(forwarded.headers.get(GATE_AUTH_HEADER)).toBe("oauth");
+    expect(forwarded.headers.get(GATE_OAUTH_SCOPE_HEADER)).toBe(
+      `plugin:${PLUGIN}`,
+    );
+    expect(forwarded.headers.get(GATE_OAUTH_GRANT_HEADER)).toBe(
+      pluginGrantId(),
+    );
+    expect(forwarded.headers.get("authorization")).toBeNull();
+    expect(forwarded.headers.get("cookie")).toBeNull();
+  });
+
+  it("forwards only the endpoint's scope when a token carries several", async () => {
+    const { env, ctx, captured } = makeEnv(() => new Response("origin"));
+    const response = await worker.fetch(
+      visit(`/mcp/${PLUGIN}`, {
+        headers: {
+          authorization: `Bearer ${await pluginToken({ scope: `plugin:${PLUGIN} bb` })}`,
+        },
+      }),
+      env as never,
+      ctx,
+    );
+    expect(response.status).toBe(200);
+    expect(captured[0].headers.get(GATE_OAUTH_SCOPE_HEADER)).toBe(
+      `plugin:${PLUGIN}`,
+    );
+  });
+
+  it("does not let a token cross from one endpoint to another", async () => {
+    const { env, ctx, captured } = makeEnv(() => new Response("origin"));
+    await seedGrant({
+      id: `${grantId}-other-plugin`,
+      resource: pluginResource("other"),
+      scope: "plugin:other",
+    });
+    const cases: [name: string, path: string, value: string][] = [
+      ["plugin token at /mcp", "/mcp", await pluginToken()],
+      [
+        "plugin token claiming the /mcp resource",
+        "/mcp",
+        await pluginToken({ resource: `https://${handle}.${BASE}/mcp` }),
+      ],
+      ["plugin token at another plugin", "/mcp/other", await pluginToken()],
+      [
+        "plugin token claiming another plugin's resource",
+        "/mcp/other",
+        await pluginToken({ resource: pluginResource("other") }),
+      ],
+      [
+        "another plugin's token",
+        `/mcp/${PLUGIN}`,
+        await token({
+          grantId: `${grantId}-other-plugin`,
+          resource: pluginResource("other"),
+          scope: "plugin:other",
+        }),
+      ],
+      [
+        "another plugin's scope",
+        `/mcp/${PLUGIN}`,
+        await pluginToken({ scope: "plugin:other" }),
+      ],
+      ["full bb token", `/mcp/${PLUGIN}`, await token()],
+      [
+        "bb scope claiming the plugin's resource",
+        `/mcp/${PLUGIN}`,
+        await token({ resource: pluginResource() }),
+      ],
+      [
+        "scope that only shares a prefix",
+        `/mcp/${PLUGIN}`,
+        await pluginToken({ scope: `plugin:${PLUGIN}x` }),
+      ],
+    ];
+    for (const [name, path, value] of cases) {
+      const response = await worker.fetch(
+        visit(path, { headers: { authorization: `Bearer ${value}` } }),
+        env as never,
+        ctx,
+      );
+      expect(response.status, name).toBe(401);
+      expect(response.headers.get("www-authenticate"), name).toBe(
+        challenge(true, path === "/mcp" ? null : path.slice("/mcp/".length)),
+      );
+    }
+    expect(captured).toHaveLength(0);
+  });
+
+  it.each([
+    "/mcp/bb--mcp",
+    "/mcp/bb--anything",
+    "/mcp/Antiphon",
+    "/mcp/antiphon/",
+    "/mcp/antiphon/messages",
+    "/mcp/-antiphon",
+    "/mcp/anti%70hon",
+    "/mcp/",
+  ])("leaves %s to the session and machine gates", async (path) => {
+    const { env, ctx, captured } = makeEnv(() => new Response("origin"));
+    const bearer = await worker.fetch(
+      visit(path, {
+        headers: { authorization: `Bearer ${await pluginToken()}` },
+      }),
+      env as never,
+      ctx,
+    );
+    expect(bearer.status).toBe(401);
+    expect(bearer.headers.get("www-authenticate")).toBeNull();
+    const session = await worker.fetch(
+      visit(path, { headers: { cookie: SESSION_COOKIE } }),
+      env as never,
+      ctx,
+    );
+    expect(session.status).toBe(200);
+    expect(captured).toHaveLength(1);
+    expect(new URL(captured[0].url).pathname).toBe(path);
+    expect(captured[0].headers.get(GATE_AUTH_HEADER)).toBe("session");
+  });
+
+  it("leaves bb's own /mcp unchanged", async () => {
+    const { env, ctx, captured } = makeEnv(() => new Response("origin"));
+    const response = await worker.fetch(
+      visit("/mcp", { headers: { authorization: `Bearer ${await token()}` } }),
+      env as never,
+      ctx,
+    );
+    expect(response.status).toBe(200);
+    expect(new URL(captured[0].url).pathname).toBe(MCP_LOCAL_PATH);
+    expect(captured[0].headers.get(GATE_OAUTH_SCOPE_HEADER)).toBe("bb");
   });
 });
 

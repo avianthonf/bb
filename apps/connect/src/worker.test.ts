@@ -6,12 +6,15 @@ import {
   type Frame,
 } from "@bb/tunnel-contract";
 import {
+  BB_MCP_ENDPOINT,
   GATE_OAUTH_CLIENT_HEADER,
   GATE_OAUTH_GRANT_HEADER,
   GATE_OAUTH_SCOPE_HEADER,
   MCP_LOCAL_PATH,
   MCP_PUBLIC_PATH,
+  type McpEndpoint,
   machine,
+  pluginMcpEndpoint,
   sha256Hex,
 } from "@bb/connect-db";
 
@@ -204,6 +207,12 @@ import {
   TUNNEL_RESTART_REASON,
   TunnelDO,
 } from "./tunnel-do.js";
+
+function pluginEndpoint(pluginId: string): McpEndpoint {
+  const endpoint = pluginMcpEndpoint(pluginId);
+  if (endpoint === null) throw new Error(`not a plugin id: ${pluginId}`);
+  return endpoint;
+}
 
 const mockParseCookie = vi.mocked(parseCookie);
 const mockInvalidateSession = vi.mocked(invalidateSessionCookie);
@@ -3881,7 +3890,7 @@ describe("gate worker MCP routing", () => {
         [GATE_OAUTH_CLIENT_HEADER]: "forged-client",
       },
     });
-    const out = mcpRequestForTunnelDo(req, {
+    const out = mcpRequestForTunnelDo(req, BB_MCP_ENDPOINT, {
       scope: "bb",
       grantId: "grant-1",
       clientName: "Claude",
@@ -3896,6 +3905,27 @@ describe("gate worker MCP routing", () => {
     expect(out.headers.get(GATE_OAUTH_CLIENT_HEADER)).toBe("Claude");
     expect(out.headers.get("authorization")).toBeNull();
     expect(out.headers.get("cookie")).toBeNull();
+  });
+
+  it("forwards a plugin endpoint to that plugin's MCP route with its scope", () => {
+    const req = new Request("https://sawyer.getbb.app/mcp/antiphon?session=1", {
+      method: "POST",
+      body: "{}",
+      headers: {
+        authorization: "Bearer bbmcp_secret",
+        [GATE_OAUTH_SCOPE_HEADER]: "bb",
+      },
+    });
+    const out = mcpRequestForTunnelDo(req, pluginEndpoint("antiphon"), {
+      scope: "plugin:antiphon",
+      grantId: "grant-1",
+      clientName: "Claude",
+    });
+    expect(new URL(out.url).pathname).toBe("/api/v1/plugins/antiphon/http/mcp");
+    expect(new URL(out.url).search).toBe("?session=1");
+    expect(out.headers.get(GATE_AUTH_HEADER)).toBe("oauth");
+    expect(out.headers.get(GATE_OAUTH_SCOPE_HEADER)).toBe("plugin:antiphon");
+    expect(out.headers.get("authorization")).toBeNull();
   });
 
   it("strips spoofed OAuth gate headers from a cookie-authenticated visitor", async () => {
@@ -3923,6 +3953,7 @@ describe("gate worker MCP routing", () => {
   it.each([
     "/.well-known/oauth-protected-resource",
     "/.well-known/oauth-protected-resource/mcp",
+    "/.well-known/oauth-protected-resource/mcp/antiphon",
   ])("does not serve %s on unknown, machine or share hosts", async (path) => {
     const { env, ctx, captured } = makeEnv(() => new Response("origin"));
 

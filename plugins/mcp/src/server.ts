@@ -48,6 +48,7 @@ const grantSchema = z.object({
   clientId: z.string(),
   clientName: z.string(),
   scope: z.string(),
+  pluginId: z.string().nullable().default(null),
   createdAt: z.number(),
   lastUsedAt: z.number().nullable(),
 });
@@ -73,7 +74,9 @@ function formatGrant(grant: Grant): string {
     grant.lastUsedAt === null
       ? "never used"
       : `last used ${new Date(grant.lastUsedAt).toISOString()}`;
-  return `${grant.id}  ${grant.clientName}  connected ${new Date(grant.createdAt).toISOString()}  ${lastUsed}`;
+  const reach =
+    grant.pluginId === null ? "" : `  only plugin ${grant.pluginId}`;
+  return `${grant.id}  ${grant.clientName}${reach}  connected ${new Date(grant.createdAt).toISOString()}  ${lastUsed}`;
 }
 
 export default async function mcpPlugin(bb: BbPluginApi): Promise<void> {

@@ -4,10 +4,10 @@ import {
   GATE_OAUTH_CLIENT_HEADER,
   GATE_OAUTH_GRANT_HEADER,
   GATE_OAUTH_SCOPE_HEADER,
-  MCP_LOCAL_PATH,
-  MCP_PUBLIC_PATH,
   RESERVED_HANDLES,
+  type McpEndpoint,
   handleAppLinkAssociationRequest,
+  parseMcpPublicPath,
   parseVisitorHost,
   sha256Hex,
 } from "@bb/connect-db";
@@ -80,8 +80,8 @@ import {
 import {
   authorizeMcpToken,
   isMcpLocalPath,
-  isMcpProtectedResourceMetadataPath,
   mcpChallengeResponse,
+  mcpProtectedResourceMetadataEndpoint,
   mcpProtectedResourceMetadataResponse,
   readBearerToken,
   type McpForwardAuth,
@@ -403,10 +403,11 @@ export function requestForTunnelDo(
 
 export function mcpRequestForTunnelDo(
   request: Request,
+  endpoint: McpEndpoint,
   oauth: McpForwardAuth,
 ): Request {
   const forward = new URL(request.url);
-  forward.pathname = MCP_LOCAL_PATH;
+  forward.pathname = endpoint.localPath;
   return requestForTunnelDo(
     new Request(forward, request),
     null,
@@ -586,35 +587,45 @@ const gate = {
       if (isMcpLocalPath(url.pathname)) {
         return text("bb connect: not found\n", 404);
       }
-      if (isMcpProtectedResourceMetadataPath(url.pathname)) {
+      const metadataEndpoint = mcpProtectedResourceMetadataEndpoint(
+        url.pathname,
+      );
+      if (metadataEndpoint !== null) {
         if (resolved.server.revokedAt != null) {
           return text("bb connect: not found\n", 404);
         }
         if (request.method === "GET" || request.method === "HEAD") {
           return mcpProtectedResourceMetadataResponse(
             url.origin,
+            metadataEndpoint,
             runtime.accountAppUrl,
           );
         }
       }
-      if (url.pathname === MCP_PUBLIC_PATH) {
+      const mcpEndpoint = parseMcpPublicPath(url.pathname);
+      if (mcpEndpoint !== null) {
         const token = readBearerToken(request.headers);
-        if (token === null) return mcpChallengeResponse(url.origin, null);
+        if (token === null) {
+          return mcpChallengeResponse(url.origin, mcpEndpoint, null);
+        }
         const authorization = await authorizeMcpToken(token, {
           origin: url.origin,
+          endpoint: mcpEndpoint,
           userId: resolved.userId,
           server: resolved.server,
           secret: env.BETTER_AUTH_SECRET,
           db,
         });
         if (authorization === null) {
-          return mcpChallengeResponse(url.origin, "invalid_token");
+          return mcpChallengeResponse(url.origin, mcpEndpoint, "invalid_token");
         }
         if (authorization.recordUse !== null) {
           ctx.waitUntil(authorization.recordUse());
         }
         return responseForVisitor(
-          await tunnelDo(mcpRequestForTunnelDo(request, authorization.forward)),
+          await tunnelDo(
+            mcpRequestForTunnelDo(request, mcpEndpoint, authorization.forward),
+          ),
           null,
           [],
         );
