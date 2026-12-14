@@ -278,6 +278,19 @@ admit its origin (also with the `serverRoutes` experiment off), so browsers and
 machines can use it without `BB_APP_URL`. Reading configuration
 never acquires access; the grant's URL is the one machines use.
 
+### Remote MCP clients
+
+To let remote MCP clients reach a third-party plugin's own MCP server,
+register its `/mcp` HTTP route with `auth: "local"` and
+`experimental_oauthScope: "plugin:<id>"`. bb connect then serves it at
+`https://<handle>.getbb.app/mcp/<id>`: users add that address in ChatGPT or
+Claude and approve access to this plugin only. A token for it reaches no
+other plugin and not bb's own `/mcp`. bb connect forwards it only to this
+plugin's `/mcp` route; a `local` route there that does not declare the scope
+answers those clients 401. Plugin ids served this way are at most 64
+characters, and built-in `bb--` plugins are not. This is experimental and may
+change.
+
 ## Create steps and holds
 
 Declare `apiVersion: 2`. Create and restore contexts carry

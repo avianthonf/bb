@@ -62,7 +62,7 @@ the API inventory in the same change.
   environment providers, HTTP, RPC, realtime, background services, and
   schedules.
 - Read references/backend-machines.md for machine providers, core project source
-  setup, enrollment/bootstrap helpers, and server access.
+  setup, enrollment/bootstrap helpers, server access, and remote MCP clients.
 - Read references/backend-cli-agents.md for CLI commands, input forms, agent
   tools, agent configuration, and helper AI services.
 - Read references/providers.md only when the plugin registers an agent
